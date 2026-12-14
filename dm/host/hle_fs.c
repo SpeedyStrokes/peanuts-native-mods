@@ -1808,6 +1808,25 @@ HLE_FORCE("_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", "fsp-srv → 
     if (stat(hp, &st)) return err_res("stat", hp);
     *out = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; return RES_OK;
 }
+// A file's times (nn::fs::FileTimeStamp: created, modified, accessed as nn::time::PosixTime, then an is-local-time flag and 7 reserved bytes). Without it the SDK's own
+// code ran, found no mount in its own table (the host's mounts are not in it) and aborted with ResultNotMounted (2002-6905): ARCropolis, Super Smash Bros. Ultimate,
+// keys its patched-file cache by each mod file's modification time (modfs/patched.rs). An image entry has no times of its own: zero, as a file never changed
+typedef struct { int64_t create, modify, access; uint8_t local, reserved[7]; } fs_time_stamp;
+HLE_FORCE("_ZN2nn2fs24GetFileTimeStampForDebugEPNS0_13FileTimeStampEPKc", "fsp-srv → stat(2): the entry's times", Result, h_fs_GetFileTimeStamp, fs_time_stamp *out, const char *path) {
+    dm_thread_service_request();
+    int mi, si = -1; int64_t k;
+    if (img_path_ref(path, &mi, &k, &si, NULL)) {
+        if (k < 0) return err_res("stat", path);
+        int img_si __attribute__((cleanup(img_ref_cleanup))) = si; (void)img_si;
+        memset(out, 0, sizeof *out); return RES_OK;
+    }
+    if (is_save_path(path)) dm_thread_save_request();
+    HP(path); struct stat st;
+    if (stat(hp, &st)) return err_res("stat", hp);
+    memset(out, 0, sizeof *out);
+    out->create = st.st_ctime; out->modify = st.st_mtime; out->access = st.st_atime;
+    return RES_OK;
+}
 
 // ---------- Directories ----------
 typedef struct { DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode; } dirh_t;
