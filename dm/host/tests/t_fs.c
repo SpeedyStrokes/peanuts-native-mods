@@ -251,6 +251,20 @@ int main(void) {
     CHECK(h_fs_OpenFile(&rh, "rom:/data/base", MODE_READ) == RES_OK && rh && !(rh & 15), "a folder file's handle is 16-byte aligned, as a Horizon FileAccessor pointer is (%#llx)", (unsigned long long)rh); h_fs_CloseFile(rh);
     g_nmnt = 0;
     unsetenv("DM_ROMFS_OVERLAY");
+    {   // the SD card with a mod's SD card folder over it takes writes: a file or folder made after its parent folder was looked up is found (ARCropolis' config: CreateFile then OpenFile of the same path)
+        char sd[1100], msd[1100]; snprintf(sd, sizeof sd, "%s/sd", root); snprintf(msd, sizeof msd, "%s/modsd", root); mkdir(msd, 0755);
+        snprintf(fn, sizeof fn, "%s/ultimate", msd); mkdir(fn, 0755);
+        setenv("DM_SDCARD", sd, 1); setenv("DM_SDCARD_OVERLAY", msd, 1); CHECK(h_fs_MountSd("sd") == RES_OK, "mount the SD card with a mod's SD card folder over it");
+        int32_t t = -1; uint64_t sh = 0; char o[16] = {0};
+        CHECK(h_fs_GetEntryType(&t, "sd:/ultimate/cfg") == RES_PATH_NOT_FOUND && h_fs_CreateDirectory("sd:/ultimate/cfg") == RES_OK, "a folder made on the SD card");
+        CHECK(h_fs_GetEntryType(&t, "sd:/ultimate/cfg") == RES_OK && t == ENT_DIR, "the folder is found once made");
+        CHECK(h_fs_GetEntryType(&t, "sd:/ultimate/cfg/version") == RES_PATH_NOT_FOUND && h_fs_CreateFile("sd:/ultimate/cfg/version", 0) == RES_OK, "a file made in it");
+        CHECK(h_fs_OpenFile(&sh, "sd:/ultimate/cfg/version", MODE_WRITE | MODE_APPEND) == RES_OK && h_fs_WriteFile(sh, 0, "5", 1, o) == RES_OK, "the file made opens for writing");
+        h_fs_CloseFile(sh);
+        CHECK(read_fs("sd:/ultimate/cfg/version", got, sizeof got) && !strcmp(got, "5"), "and reads back");
+        CHECK(h_fs_DeleteFile("sd:/ultimate/cfg/version") == RES_OK && h_fs_GetEntryType(&t, "sd:/ultimate/cfg/version") == RES_PATH_NOT_FOUND, "a deleted file is gone");
+        g_nmnt = 0; unsetenv("DM_SDCARD_OVERLAY"); unsetenv("DM_SDCARD");
+    }
     {   // game files that are neither a folder nor a file (a stale path, a fifo) stop the rom mount with a FATAL line, in a child so the abort does not end this test
         char gone[1200], fifo[1200], out[1200]; snprintf(gone, sizeof gone, "%s/RomFS", root); snprintf(fifo, sizeof fifo, "%s/fifo", root); snprintf(out, sizeof out, "%s/fatal.txt", root);
         mkfifo(fifo, 0644);
